@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "colab-monitor"
+version = "1.0.0"
+description = "Cross-platform desktop & web monitor for Google Colab GPU/TPU availability"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Mingda-Duan", email = "mathMing66@outlook.com" }]
+dependencies = [
+    "certifi>=2024.0.0",
+    "google-colab-cli>=0.8.1",
+    "platformdirs>=4.0.0",
+    "pywebview>=5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/mathMing/colab-monitor"
+Repository = "https://github.com/mathMing/colab-monitor"
+Issues = "https://github.com/mathMing/colab-monitor/issues"
+
+[project.optional-dependencies]
+build = [
+    "pyinstaller>=6.10",
+]
+
+[project.scripts]
+colab-monitor = "colab_monitor.app:main"
+colab-monitor-cli = "colab_monitor.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/colab_monitor"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/colab_monitor/static" = "colab_monitor/static"

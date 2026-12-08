@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Colab 算力余量监控台</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">COLAB</div>
+        <div>
+          <div class="title-row">
+            <h1>Colab 算力余量监控台</h1>
+            <span id="platform-badge" class="platform-badge">v1.0.0</span>
+          </div>
+          <p class="subtitle">
+            本地时间 <span id="live-clock">--:--:--</span> · 上次同步 <span id="last-sync">尚未同步</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="account-chip" class="account-chip hidden">
+          <span class="account-dot"></span>
+          <span id="account-email">已登录</span>
+        </div>
+        <button id="btn-auth-login" class="btn btn-primary hidden" type="button">登录 Google 账号</button>
+        <button id="btn-auth-logout" class="btn btn-ghost hidden" type="button">退出登录</button>
+
+        <span id="global-status-pill" class="status-pill status-idle">
+          <span class="dot"></span>
+          <span id="global-status-text">空闲待命</span>
+        </span>
+        <button id="btn-refresh" class="btn btn-secondary" type="button">刷新账户</button>
+        <button id="btn-probe-round" class="btn btn-primary" type="button">立即探测一轮</button>
+        <button id="btn-toggle-monitor" class="btn btn-accent" type="button">开始自动监控</button>
+      </div>
+    </header>
+
+    <div id="auth-prompt-banner" class="banner banner-info hidden">
+      <div class="acquired-content">
+        <div>
+          <strong>尚未登录 Google 账号</strong>
+          <p class="banner-sub">点击右侧「登录 Google 账号」，软件内即可完成 Google OAuth2 授权，无需配置命令行环境。</p>
+        </div>
+        <button id="btn-banner-login" class="btn btn-primary" type="button">立即登录</button>
+      </div>
+    </div>
+
+    <div id="error-banner" class="banner banner-error hidden"></div>
+
+    <section id="acquired-banner" class="banner banner-success hidden">
+      <div class="acquired-content">
+        <div>
+          <div class="acquired-title">
+            已成功抢占实例：<strong id="acq-target">--</strong>
+            <code id="acq-id">--</code>
+          </div>
+          <p class="acquired-meta" id="acq-meta">已为你保留运行中状态，不会自动关闭。</p>
+          <div class="acquired-commands">
+            <code id="acq-exec-cmd">colab exec -s ... -f your_script.py</code>
+            <code id="acq-stop-cmd">colab stop -s ...</code>
+          </div>
+        </div>
+        <div class="acquired-actions">
+          <button id="btn-acq-open-url" class="btn btn-primary hidden" type="button">在 Colab 打开</button>
+          <button id="btn-release-acquired" class="btn btn-danger" type="button">释放此实例</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid">
+      <article class="kpi-card">
+        <div class="kpi-label">剩余算力点</div>
+        <div class="kpi-value" id="kpi-balance">--</div>
+        <div class="kpi-sub">Compute Units (CU)</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">当前消耗速率</div>
+        <div class="kpi-value" id="kpi-rate">--</div>
+        <div class="kpi-sub">CU / 小时</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">当前活跃会话</div>
+        <div class="kpi-value" id="kpi-sessions">--</div>
+        <div class="kpi-sub">个云端运行时</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">监控调度状态</div>
+        <div class="kpi-value kpi-value-sm" id="kpi-monitor">空闲待命</div>
+        <div class="kpi-sub" id="kpi-countdown">点击“开始自动监控”或单卡“测空闲”</div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>GPU / TPU 实时余量状态</h2>
+          <p class="panel-desc">勾选需要纳入自动轮询的型号。<strong>测空闲</strong>会在确认有卡后立即释放（不烧算力点）；<strong>抢一张</strong>会保留实例。</p>
+        </div>
+        <div class="panel-header-tools">
+          <button id="btn-select-high" class="btn btn-ghost" type="button">只选高端 GPU (H100/A100/G4)</button>
+          <button id="btn-select-all" class="btn btn-ghost" type="button">全选</button>
+        </div>
+      </div>
+      <div id="cards-grid" class="cards-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>24 小时历史空闲规律（本地时间 00:00 - 23:59）</h2>
+          <p class="panel-desc">汇总 <code id="csv-path-label">colab_availability.csv</code> 中的全部历史探测记录，高亮列为当前小时。</p>
+        </div>
+        <div class="heatmap-legend">
+          <span><i class="swatch sw-empty"></i>无数据</span>
+          <span><i class="swatch sw-zero"></i>0% 命中</span>
+          <span><i class="swatch sw-low"></i>&lt;25%</span>
+          <span><i class="swatch sw-mid"></i>25%-60%</span>
+          <span><i class="swatch sw-high"></i>&gt;60%</span>
+        </div>
+      </div>
+      <div id="heatmap-empty-note" class="empty-note hidden">
+        暂无历史探测记录。点击任意卡片的「测空闲」或开启自动监控后，这里会自动绘制各时段命中率热力图。
+      </div>
+      <div class="heatmap-wrap">
+        <table class="heatmap-table" id="heatmap-table"></table>
+      </div>
+    </section>
+
+    <section class="split-grid">
+      <div class="stack">
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>监控策略设置</h2>
+              <p class="panel-desc">默认使用安全的 <code>probe</code> 模式；自动过滤单规格显卡的 <code>--high-mem</code>。</p>
+            </div>
+          </div>
+          <form id="config-form" class="config-form">
+            <div class="form-row">
+              <label for="cfg-mode">运行模式</label>
+              <select id="cfg-mode">
+                <option value="probe" selected>probe（仅探测余量，有卡立即释放）</option>
+                <option value="grab">grab（抢到第一张卡后保留并通知）</option>
+              </select>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="cfg-interval">轮询间隔（秒，≥30）</label>
+                <input id="cfg-interval" type="number" min="30" max="3600" value="300" />
+              </div>
+              <div class="form-row">
+                <label for="cfg-timeout">单次超时（秒）</label>
+                <input id="cfg-timeout" type="number" min="15" max="300" value="45" />
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="cfg-min-cu">最低余额保护（CU）</label>
+                <input id="cfg-min-cu" type="number" min="0" step="1" value="10" />
+              </div>
+              <div class="form-row checkbox-wrap">
+                <label class="checkbox-label">
+                  <input id="cfg-high-mem" type="checkbox" />
+                  <span>请求 --high-mem（仅对 A100 / T4 生效）</span>
+                </label>
+                <label class="checkbox-label">
+                  <input id="cfg-notify" type="checkbox" checked />
+                  <span>有卡时发送系统提醒与提示音</span>
+                </label>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>当前账号活跃会话</h2>
+              <p class="panel-desc">可在此一键在浏览器打开 Colab 或安全释放不需要的机器。</p>
+            </div>
+          </div>
+          <div id="sessions-list" class="sessions-list"></div>
+        </section>
+      </div>
+
+      <section class="panel history-panel">
+        <div class="panel-header">
+          <div>
+            <h2>最近探测记录</h2>
+            <p class="panel-desc">实时展示最近 100 条探测日志。</p>
+          </div>
+          <div class="panel-header-tools">
+            <select id="history-filter" class="filter-select">
+              <option value="ALL">全部型号</option>
+              <option value="H100">H100</option>
+              <option value="A100">A100</option>
+              <option value="G4">G4</option>
+              <option value="L4">L4</option>
+              <option value="T4">T4</option>
+              <option value="V6E1">V6E1</option>
+              <option value="V5E1">V5E1</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>型号</th>
+                <th>模式</th>
+                <th>结果</th>
+                <th>耗时</th>
+                <th>详情</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+  </div>
+
+  <!-- In-app Google OAuth2 Login Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="auth-modal-title">登录 Google Colab 账号</h3>
+        <button id="btn-auth-modal-close" class="btn btn-ghost btn-sm" type="button">关闭</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          授权凭证将安全保存在当前系统的密钥管理服务中（macOS 钥匙串 / Windows 凭据管理器 / Linux Keyring）。
+        </p>
+
+        <div class="oauth-step">
+          <div class="oauth-step-title">第 1 步：打开 Google 授权页面</div>
+          <div class="oauth-actions-row">
+            <button id="btn-oauth-open" class="btn btn-primary" type="button">在浏览器中打开 Google 授权页</button>
+            <button id="btn-oauth-copy" class="btn btn-secondary hidden" type="button">复制链接</button>
+          </div>
+          <input id="oauth-url-input" class="modal-input hidden" type="text" readonly />
+        </div>
+
+        <div class="oauth-step">
+          <div class="oauth-step-title">第 2 步：粘贴 Google 页面显示的授权码</div>
+          <input id="oauth-code-input" class="modal-input" type="text" placeholder="粘贴 Authorization code（例如 4/0A...）" autocomplete="off" />
+          <div id="oauth-modal-error" class="modal-error hidden"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-oauth-cancel" class="btn btn-secondary" type="button">取消</button>
+        <button id="btn-oauth-submit" class="btn btn-accent" type="button">确认登录</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom In-Page Confirmation Modal (replaces window.confirm for pywebview compatibility) -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="confirm-modal-title">确认操作</h3>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-modal-message" class="modal-desc"></p>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-confirm-cancel" class="btn btn-secondary" type="button">取消</button>
+        <button id="btn-confirm-ok" class="btn btn-primary" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="heatmap-tooltip" class="tooltip hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
