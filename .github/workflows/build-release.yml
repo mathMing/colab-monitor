@@ -22,21 +22,10 @@ jobs:
         include:
           - os: macos-latest
             artifact_glob: dist/ColabMonitor-macos-*.zip
-            smoke_shell: bash
-            smoke_cmd: ./dist/ColabMonitor.app/Contents/MacOS/ColabMonitor --smoke-test
           - os: windows-latest
             artifact_glob: dist/ColabMonitor-windows-*.zip
-            smoke_shell: pwsh
-            smoke_cmd: |
-              $p = Start-Process -Wait -PassThru -FilePath ".\dist\ColabMonitor.exe" -ArgumentList "--smoke-test","--smoke-test-file","smoke.txt"
-              if ($p.ExitCode -ne 0) { throw "ColabMonitor.exe smoke test exited with $($p.ExitCode)" }
-              $res = (Get-Content -Raw "smoke.txt").Trim()
-              if ($res -ne "SMOKE_TEST_OK") { throw "Unexpected smoke test output: $res" }
-              Write-Host "Windows GUI smoke test passed: $res"
           - os: ubuntu-latest
             artifact_glob: dist/colab-monitor-linux-*.tar.gz
-            smoke_shell: bash
-            smoke_cmd: ./dist/colab-monitor --smoke-test
 
     runs-on: ${{ matrix.os }}
 
@@ -61,9 +50,25 @@ jobs:
       - name: Build desktop package
         run: uv run --no-sync python build.py
 
-      - name: Run frozen executable smoke test
-        shell: ${{ matrix.smoke_shell }}
-        run: ${{ matrix.smoke_cmd }}
+      - name: Run frozen executable smoke test (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: ./dist/ColabMonitor.app/Contents/MacOS/ColabMonitor --smoke-test
+
+      - name: Run frozen executable smoke test (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: ./dist/colab-monitor --smoke-test
+
+      - name: Run frozen executable smoke test (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $p = Start-Process -Wait -PassThru -FilePath ".\dist\ColabMonitor.exe" -ArgumentList "--smoke-test","--smoke-test-file","smoke.txt"
+          if ($p.ExitCode -ne 0) { throw "ColabMonitor.exe smoke test exited with $($p.ExitCode)" }
+          $res = (Get-Content -Raw "smoke.txt").Trim()
+          if ($res -ne "SMOKE_TEST_OK") { throw "Unexpected smoke test output: $res" }
+          Write-Host "Windows GUI smoke test passed: $res"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
